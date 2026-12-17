@@ -1,0 +1,974 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, interactive-widget=resizes-visual" />
+  <title>Fotógrafos en la Historia · Exposición Inmersiva 360° / WebXR</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@200;300;400&family=Caveat:wght@400;600&display=swap" rel="stylesheet" />
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+
+  <style>
+    :root {
+      --font-main: 'Montserrat', sans-serif;
+      --bg-top: #d2d6da;
+      --bg-mid: #f2f3f5;
+      --bg-bottom: #ffffff;
+      --ink: #1e1e1e;
+      --ink-soft: #5c5c5c;
+      --line: rgba(30, 30, 30, 0.12);
+      --glass: rgba(255, 255, 255, 0.90);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: var(--font-main);
+      font-weight: 300;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: linear-gradient(180deg, var(--bg-top) 0%, var(--bg-mid) 34%, var(--bg-bottom) 100%);
+      color: var(--ink);
+      touch-action: none;
+    }
+
+    .room-bg {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background:
+        radial-gradient(ellipse at 50% 0%, rgba(155, 162, 170, 0.45) 0%, rgba(255, 255, 255, 0) 64%),
+        linear-gradient(180deg, rgba(185, 190, 196, 0.45) 0%, rgba(246, 247, 248, 0.08) 40%, rgba(255, 255, 255, 0.96) 100%);
+      z-index: 0;
+    }
+
+    .ambient-morph {
+      position: fixed;
+      left: 50%;
+      top: 48%;
+      width: min(680px, 90vw);
+      height: min(680px, 90vw);
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      z-index: 0;
+      opacity: 0.35;
+      filter: blur(42px);
+    }
+
+    #xr-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 2;
+      display: block;
+      cursor: grab;
+      touch-action: none;
+    }
+    #xr-canvas:active { cursor: grabbing; }
+
+    .droplet-ripple {
+      position: fixed;
+      width: 24px;
+      height: 24px;
+      margin-left: -12px;
+      margin-top: -12px;
+      border-radius: 50%;
+      border: 1px solid rgba(60, 70, 80, 0.32);
+      box-shadow: 0 0 18px rgba(255, 255, 255, 0.65) inset;
+      pointer-events: none;
+      z-index: 40;
+    }
+
+    /* Pantalla de inicio minimalista: un único toque activa audio, giroscopio o WebXR automáticamente */
+    #intro-overlay {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 30;
+      padding: 1.5rem;
+      cursor: pointer;
+    }
+
+    #start-text {
+      font-size: clamp(1.2rem, 3.2vw, 2.1rem);
+      font-weight: 300;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: #222222;
+      text-align: center;
+      padding: 0.8rem 1.8rem;
+      filter: url(#water-filter);
+      will-change: transform, opacity, filter;
+      text-shadow: 0 2px 18px rgba(0, 0, 0, 0.05);
+    }
+
+    /* Cartela fija limpia (móvil y ordenador) */
+    .cartela-3d {
+      position: fixed;
+      right: 24px;
+      top: 50%;
+      translate: 0 -50%;
+      width: 340px;
+      max-height: calc(100% - 80px);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      touch-action: pan-y;
+      background: var(--glass);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid var(--line);
+      padding: 24px 22px;
+      box-shadow: 0 22px 52px rgba(0, 0, 0, 0.10);
+      opacity: 0;
+      cursor: default;
+      z-index: 26;
+    }
+
+    .cartela-3d h2 {
+      font-size: 1.15rem;
+      font-weight: 300;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      margin-bottom: 4px;
+    }
+    .cartela-3d .dates {
+      font-size: 0.72rem;
+      letter-spacing: 0.15em;
+      color: var(--ink-soft);
+      display: block;
+      margin-bottom: 14px;
+    }
+    .cartela-content-slot {
+      min-height: 112px;
+      margin-bottom: 16px;
+    }
+    .cartela-bio {
+      font-size: 0.85rem;
+      line-height: 1.68;
+      color: #2b2b2b;
+    }
+    .activity-title {
+      font-size: 0.68rem;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--ink-soft);
+      margin-bottom: 8px;
+    }
+    .cloze-text {
+      font-size: 0.85rem;
+      line-height: 2.0;
+      color: var(--ink);
+      user-select: text;
+      -webkit-user-select: text;
+    }
+    .cloze-input {
+      border: none;
+      border-bottom: 1px solid rgba(30, 30, 30, 0.42);
+      background: transparent;
+      padding: 2px 5px;
+      font-size: 16px;
+      border-radius: 0;
+      color: var(--ink);
+      width: 130px;
+      outline: none;
+      text-align: center;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+    .cloze-feedback {
+      margin-top: 8px;
+      font-size: 0.76rem;
+      color: var(--ink-soft);
+      min-height: 1.1em;
+    }
+
+    .btn-minimal {
+      appearance: none;
+      background: transparent;
+      border: 1px solid rgba(30, 30, 30, 0.3);
+      color: var(--ink);
+      padding: 8px 13px;
+      font-size: 0.69rem;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: background 0.35s ease, color 0.35s ease;
+    }
+    .btn-minimal:hover {
+      background: var(--ink);
+      color: #fff;
+    }
+    .btn-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    @media (max-width: 780px) {
+      .cartela-3d {
+        left: 10px;
+        right: 10px;
+        top: auto;
+        bottom: calc(10px + var(--kb, 0px));
+        translate: none;
+        width: auto;
+        max-height: min(46%, calc(100% - var(--kb, 0px) - 20px));
+        padding: 16px 15px;
+        transition: bottom 0.25s ease;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <svg width="0" height="0" style="position:absolute;">
+    <defs>
+      <filter id="water-filter">
+        <feTurbulence id="turbulence" type="fractalNoise" baseFrequency="0.012 0.032" numOctaves="2" result="noise" />
+        <feDisplacementMap id="displacement" in="SourceGraphic" in2="noise" scale="0" xChannelSelector="R" yChannelSelector="G" />
+      </filter>
+    </defs>
+  </svg>
+
+  <svg class="ambient-morph" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">
+    <path id="morph-blob" fill="#c7cdd4" d="M44.7,-64.2C56.8,-54.7,64.6,-40.3,70.2,-25.1C75.8,-9.9,79.2,6.1,74.8,20.3C70.4,34.5,58.2,46.9,44.4,56.3C30.6,65.7,15.3,72.1,-0.9,73.3C-17.1,74.5,-34.2,70.5,-48.2,60.9C-62.2,51.3,-73.1,36.1,-76.8,19.4C-80.5,2.7,-77,-15.5,-68.5,-30.8C-60,-46.1,-46.5,-58.5,-31.8,-66.9C-17.1,-75.3,-1.2,-79.7,13.6,-77.1C28.4,-74.5,32.6,-73.7,44.7,-64.2Z" transform="translate(100 100)" />
+  </svg>
+
+  <div class="room-bg"></div>
+
+  <!-- Sin HUD ni botones: solo el texto inicial de entrada -->
+  <div id="intro-overlay">
+    <div id="start-text">pulsa para iniciar la experiencia</div>
+  </div>
+
+  <canvas id="xr-canvas"></canvas>
+
+  <script>
+    // =========================================================================
+    // 1. AUDIO AMBIENTAL (se activa automáticamente al iniciar)
+    // =========================================================================
+    let audioCtx = null, masterGain = null, reverbNode = null, analyser = null, freqData = null, pianoTimer = null;
+
+    function createReverbImpulse(ctx, duration = 4.2, decay = 2.4) {
+      const rate = ctx.sampleRate, length = rate * duration;
+      const impulse = ctx.createBuffer(2, length, rate);
+      for (let ch = 0; ch < 2; ch++) {
+        const data = impulse.getChannelData(ch);
+        for (let i = 0; i < length; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, decay);
+      }
+      return impulse;
+    }
+
+    function initAudio() {
+      if (audioCtx) { if (audioCtx.state === 'suspended') audioCtx.resume(); return; }
+      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new AudioContext();
+      masterGain = audioCtx.createGain();
+      masterGain.gain.setValueAtTime(0.72, audioCtx.currentTime);
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 64;
+      analyser.smoothingTimeConstant = 0.85;
+      freqData = new Uint8Array(analyser.frequencyBinCount);
+      masterGain.connect(analyser);
+      analyser.connect(audioCtx.destination);
+      reverbNode = audioCtx.createConvolver();
+      reverbNode.buffer = createReverbImpulse(audioCtx, 4.6, 2.3);
+      const rg = audioCtx.createGain(); rg.gain.value = 0.62;
+      reverbNode.connect(rg); rg.connect(masterGain);
+
+      const chords = [
+        [174.61, 220.00, 261.63, 329.63, 392.00],
+        [146.83, 220.00, 261.63, 329.63],
+        [110.00, 164.81, 246.94, 261.63, 329.63],
+        [130.81, 196.00, 246.94, 329.63]
+      ];
+      let ci = 0;
+      const playChord = () => {
+        if (!audioCtx) return;
+        const notes = chords[ci]; ci = (ci + 1) % chords.length;
+        notes.forEach((f, i) => {
+          const now = audioCtx.currentTime + i * 0.42 + Math.random() * 0.12;
+          const g = audioCtx.createGain();
+          g.gain.setValueAtTime(0.0001, now);
+          g.gain.linearRampToValueAtTime(i === 0 ? 0.11 : 0.065, now + 0.045);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + 5.8);
+          const flt = audioCtx.createBiquadFilter();
+          flt.type = 'lowpass'; flt.frequency.setValueAtTime(f * 4.2, now);
+          const o = audioCtx.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(f, now);
+          o.connect(flt); flt.connect(g); g.connect(masterGain); g.connect(reverbNode);
+          o.start(now); o.stop(now + 6.0);
+        });
+      };
+      playChord();
+      pianoTimer = setInterval(playChord, 6200);
+    }
+
+    function playDropletSound(scale = 1) {
+      if (!audioCtx) initAudio();
+      if (!audioCtx) return;
+      const now = audioCtx.currentTime;
+      const baseFreq = (480 + Math.random() * 240) * scale;
+      const o = audioCtx.createOscillator(); o.type = 'sine';
+      o.frequency.setValueAtTime(baseFreq * 0.62, now);
+      o.frequency.exponentialRampToValueAtTime(baseFreq * 1.95, now + 0.085);
+      const g = audioCtx.createGain();
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.18, now + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+      o.connect(g); g.connect(masterGain); g.connect(reverbNode);
+      o.start(now); o.stop(now + 0.28);
+    }
+
+    function spawnRipple(x, y) {
+      const r = document.createElement('div');
+      r.className = 'droplet-ripple';
+      r.style.left = x + 'px'; r.style.top = y + 'px';
+      document.body.appendChild(r);
+      gsap.fromTo(r, { scale: 0.4, opacity: 0.75 }, { scale: 7.5, opacity: 0, duration: 1.15, ease: "power2.out", onComplete: () => r.remove() });
+    }
+
+    const blobShapes = [
+      "M44.7,-64.2C56.8,-54.7,64.6,-40.3,70.2,-25.1C75.8,-9.9,79.2,6.1,74.8,20.3C70.4,34.5,58.2,46.9,44.4,56.3C30.6,65.7,15.3,72.1,-0.9,73.3C-17.1,74.5,-34.2,70.5,-48.2,60.9C-62.2,51.3,-73.1,36.1,-76.8,19.4C-80.5,2.7,-77,-15.5,-68.5,-30.8C-60,-46.1,-46.5,-58.5,-31.8,-66.9C-17.1,-75.3,-1.2,-79.7,13.6,-77.1C28.4,-74.5,32.6,-73.7,44.7,-64.2Z",
+      "M51.3,-59.8C64.2,-49.4,70.8,-31.2,73.1,-13.1C75.4,5.1,73.4,23.2,64.3,37.8C55.2,52.4,39,63.5,21.5,69.1C4,74.7,-14.8,74.8,-31.5,68.1C-48.2,61.4,-62.8,47.9,-70.1,31.2C-77.4,14.5,-77.4,-5.4,-70.4,-22.4C-63.4,-39.4,-49.4,-53.5,-33.7,-63.2C-18,-72.9,-0.6,-78.2,15.6,-75.6C31.8,-73,38.4,-70.2,51.3,-59.8Z"
+    ];
+    let bi = 0;
+    function morphBlob() { bi = (bi + 1) % blobShapes.length; gsap.to("#morph-blob", { attr: { d: blobShapes[bi] }, duration: 9, ease: "sine.inOut", onComplete: morphBlob }); }
+    morphBlob();
+
+    // =========================================================================
+    // 2. DATOS DE FOTÓGRAFOS Y POEMAS
+    // =========================================================================
+    function makeSamplePortrait(initials, bg1, bg2, accent) {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 500">
+        <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${bg1}"/><stop offset="100%" stop-color="${bg2}"/></linearGradient></defs>
+        <rect width="400" height="500" fill="url(#g)"/>
+        <circle cx="200" cy="185" r="76" fill="${accent}" opacity="0.9"/>
+        <path d="M84 440c14-92 70-132 116-132s102 40 116 132" fill="${accent}" opacity="0.9"/>
+        <text x="200" y="202" text-anchor="middle" font-family="Montserrat, sans-serif" font-weight="300" font-size="42" letter-spacing="4" fill="#ffffff">${initials}</text>
+      </svg>`;
+      return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
+    }
+
+    const photographers = [
+      {
+        name: "Diane Arbus", dates: "1923 – 1971 · Nueva York",
+        portrait: "https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=500&q=80",
+        fallback: makeSamplePortrait("DA", "#cfd5db", "#9fa8b2", "#4e5761"),
+        bio: "Pionera en el retrato de personas marginadas y en lo extraordinario dentro de lo cotidiano. Su uso de la cámara de formato medio transformó la fotografía documental del siglo XX.",
+        works: [
+          "https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&w=400&q=70",
+          "https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=400&q=70",
+          "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=400&q=70",
+          "https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=400&q=70"
+        ],
+        cloze: ["Diane Arbus retrató a personas al ", { answer: "margen", placeholder: "______" }, " de la sociedad con formato ", { answer: "medio", placeholder: "______" }, ", buscando lo extraordinario en lo ", { answer: "cotidiano", placeholder: "______" }, "."]
+      },
+      {
+        name: "Helmut Newton", dates: "1920 – 2004 · Berlín / París",
+        portrait: "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=500&q=80",
+        fallback: makeSamplePortrait("HN", "#d2d2d2", "#8e8e8e", "#3d3d3d"),
+        bio: "Revolucionó la fotografía de moda con escenas teatrales, iluminación de alto contraste y retratos poderosos en blanco y negro.",
+        works: [
+          "https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?auto=format&fit=crop&w=400&q=70",
+          "https://images.unsplash.com/photo-1496747611176-843222e1e57c?auto=format&fit=crop&w=400&q=70",
+          "https://images.unsplash.com/photo-1483985988355-763728e1935b?auto=format&fit=crop&w=400&q=70",
+          "https://images.unsplash.com/photo-1509631179647-0177331693ae?auto=format&fit=crop&w=400&q=70"
+        ],
+        cloze: ["Helmut Newton transformó la fotografía de ", { answer: "moda", placeholder: "______" }, " mediante escenas en blanco y ", { answer: "negro", placeholder: "______" }, " con un marcado ", { answer: "contraste", placeholder: "______" }, "."]
+      },
+      {
+        name: "Cindy Sherman", dates: "1954 · Nueva Jersey",
+        portrait: "https://images.unsplash.com/photo-1531746020798-e6953c6e8e04?auto=format&fit=crop&w=500&q=80",
+        fallback: makeSamplePortrait("CS", "#dcd6d0", "#a69b91", "#574e47"),
+        bio: "Referente del autorretrato conceptual. A través del disfraz, el maquillaje y la puesta en escena, cuestiona la identidad y los estereotipos.",
+        works: [
+          "https://images.unsplash.com/photo-1529626455594-4ff0802cfb7e?auto=format&fit=crop&w=400&q=70",
+          "https://images.unsplash.com/photo-1508214751196-bcfd4ca60f91?auto=format&fit=crop&w=400&q=70",
+          "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=400&q=70",
+          "https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&w=400&q=70"
+        ],
+        cloze: ["Cindy Sherman es célebre por sus ", { answer: "autorretratos", placeholder: "______" }, " conceptuales, usando el ", { answer: "disfraz", placeholder: "______" }, " para explorar la ", { answer: "identidad", placeholder: "______" }, "."]
+      },
+      {
+        name: "Gerda Taro", dates: "1910 – 1937 · Stuttgart / España",
+        portrait: "https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=500&q=80",
+        fallback: makeSamplePortrait("GT", "#d8d1c8", "#9e9080", "#4d4338"),
+        bio: "Primera mujer fotoperiodista en cubrir un frente de guerra en primera línea durante la Guerra Civil Española.",
+        works: [
+          "https://images.unsplash.com/photo-1461360370896-922624d12aa1?auto=format&fit=crop&w=400&q=70",
+          "https://images.unsplash.com/photo-1470225620780-dba8ba36b745?auto=format&fit=crop&w=400&q=70",
+          "https://images.unsplash.com/photo-1492684223066-81342ee5ff30?auto=format&fit=crop&w=400&q=70",
+          "https://images.unsplash.com/photo-1504711434969-e33886168f5c?auto=format&fit=crop&w=400&q=70"
+        ],
+        cloze: ["Gerda Taro fue pionera del ", { answer: "fotoperiodismo", placeholder: "______" }, " y documentó la Guerra Civil ", { answer: "Española", placeholder: "______" }, " desde el ", { answer: "frente", placeholder: "______" }, "."]
+      },
+      {
+        name: "Henri Cartier-Bresson", dates: "1908 – 2004 · Francia",
+        portrait: "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=500&q=80",
+        fallback: makeSamplePortrait("CB", "#ced4da", "#8c96a0", "#3a424a"),
+        bio: "Maestro del fotorreportaje y cofundador de Magnum. Su concepto del «instante decisivo» definió la fotografía de calle.",
+        works: [
+          "https://images.unsplash.com/photo-1502602898657-3e91760cbb34?auto=format&fit=crop&w=400&q=70",
+          "https://images.unsplash.com/photo-1499856871958-5b9627545d1a?auto=format&fit=crop&w=400&q=70",
+          "https://images.unsplash.com/photo-1503917988258-f87a78e3c995?auto=format&fit=crop&w=400&q=70",
+          "https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?auto=format&fit=crop&w=400&q=70"
+        ],
+        cloze: ["Henri Cartier-Bresson acuñó la idea del instante ", { answer: "decisivo", placeholder: "______" }, " y cofundó la agencia ", { answer: "Magnum", placeholder: "______" }, "."]
+      },
+      {
+        name: "Cristina García Rodero", dates: "1949 · Puertollano, España",
+        portrait: "https://images.unsplash.com/photo-1554151228-14d9def656e4?auto=format&fit=crop&w=500&q=80",
+        fallback: makeSamplePortrait("CR", "#d9d4d1", "#a29892", "#4f4640"),
+        bio: "Primera persona española en ingresar en Magnum Photos. Su obra España Oculta retrata ritos y tradiciones humanas.",
+        works: [
+          "https://images.unsplash.com/photo-1519671482749-fd09be7ccebf?auto=format&fit=crop&w=400&q=70",
+          "https://images.unsplash.com/photo-1523906834658-6e24ef2386f9?auto=format&fit=crop&w=400&q=70",
+          "https://images.unsplash.com/photo-1511632765486-a01980e01a18?auto=format&fit=crop&w=400&q=70",
+          "https://images.unsplash.com/photo-1469474968028-56623f02e42e?auto=format&fit=crop&w=400&q=70"
+        ],
+        cloze: ["Cristina García Rodero publicó su serie España ", { answer: "Oculta", placeholder: "______" }, ", documentando ritos y ", { answer: "tradiciones", placeholder: "______" }, " populares."]
+      },
+      {
+        name: "Vivian Maier", dates: "1926 – 2009 · Nueva York / Chicago",
+        portrait: "https://images.unsplash.com/photo-1580489944761-15a19d654956?auto=format&fit=crop&w=500&q=80",
+        fallback: makeSamplePortrait("VM", "#d0d4d8", "#949ca4", "#40474e"),
+        bio: "Fotógrafa de calle cuya obra permaneció oculta durante décadas hasta ser descubierta en 2007.",
+        works: [
+          "https://images.unsplash.com/photo-1477959858617-67f85cf4f1df?auto=format&fit=crop&w=400&q=70",
+          "https://images.unsplash.com/photo-1449824913935-59a10b8d2000?auto=format&fit=crop&w=400&q=70",
+          "https://images.unsplash.com/photo-1480714378408-67cf0d13bc1b?auto=format&fit=crop&w=400&q=70",
+          "https://images.unsplash.com/photo-1444723121867-7a241cacace9?auto=format&fit=crop&w=400&q=70"
+        ],
+        cloze: ["Vivian Maier documentó la vida urbana en ", { answer: "Chicago", placeholder: "______" }, " y su obra permaneció ", { answer: "oculta", placeholder: "______" }, " hasta 2007."]
+      }
+    ];
+
+    const poems = {
+      "Diane Arbus": ["Diane Arbus retrató", "a personas al {0}", "de la sociedad,", "con formato {1},", "", "buscando lo extraordinario", "en lo {2}."],
+      "Helmut Newton": ["Helmut Newton", "transformó la fotografía", "de {0},", "", "mediante escenas", "en blanco y {1}", "con un marcado {2}."],
+      "Cindy Sherman": ["Cindy Sherman es célebre", "por sus {0}", "conceptuales,", "", "usando el {1}", "para explorar", "la {2}."],
+      "Gerda Taro": ["Gerda Taro", "fue pionera", "del {0}", "", "y documentó", "la Guerra Civil {1}", "desde el {2}."],
+      "Henri Cartier-Bresson": ["Henri Cartier-Bresson", "acuñó la idea", "del instante {0}", "", "y cofundó", "la agencia {1}."],
+      "Cristina García Rodero": ["Cristina García Rodero", "publicó su serie", "España {0},", "", "documentando ritos", "y {1} populares."],
+      "Vivian Maier": ["Vivian Maier documentó", "la vida urbana", "en {0},", "", "y su obra", "permaneció {1}", "hasta 2007."]
+    };
+
+    function normalizeText(t) { return t.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+
+    function drawPoemPage(p, words) {
+      const W = 1240, H = 1754;
+      const c = document.createElement('canvas'); c.width = W; c.height = H;
+      const ctx = c.getContext('2d');
+      const font = (size, weight = 400) => `${weight} ${size}px Caveat, "Segoe Script", cursive`;
+      ctx.fillStyle = '#fdfbf6'; ctx.fillRect(0, 0, W, H);
+      ctx.strokeStyle = 'rgba(30,30,30,0.18)'; ctx.lineWidth = 2; ctx.strokeRect(70, 70, W - 140, H - 140);
+      ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'center';
+      let titleSize = 104; ctx.font = font(titleSize, 600);
+      while (ctx.measureText(p.name).width > W - 260) ctx.font = font(--titleSize, 600);
+      ctx.fillStyle = '#1e1e1e'; ctx.fillText(p.name, W / 2, 300);
+      ctx.font = font(42); ctx.fillStyle = '#6a6a6a'; ctx.fillText(p.dates, W / 2, 372);
+      ctx.fillRect(W / 2 - 60, 425, 120, 2);
+      let y = 580; ctx.textAlign = 'left';
+      poems[p.name].forEach(line => {
+        if (!line) { y += 60; return; }
+        const parts = line.split(/(\{\d\})/).filter(Boolean).map(t => {
+          const m = t.match(/^\{(\d)\}$/); return m ? { text: words[m[1]], own: true } : { text: t, own: false };
+        });
+        let size = 66;
+        const measure = () => parts.reduce((sum, part) => { ctx.font = font(size, part.own ? 600 : 400); return sum + ctx.measureText(part.text).width; }, 0);
+        while (measure() > W - 240 && size > 24) size -= 2;
+        let x = (W - measure()) / 2;
+        parts.forEach(part => { ctx.font = font(size, part.own ? 600 : 400); ctx.fillStyle = part.own ? '#1f3f7a' : '#242424'; ctx.fillText(part.text, x, y); x += ctx.measureText(part.text).width; });
+        y += 100;
+      });
+      ctx.textAlign = 'center'; ctx.font = font(38); ctx.fillStyle = '#8a8a8a'; ctx.fillText('Fotógrafos en la Historia', W / 2, H - 140);
+      return c;
+    }
+
+    function canvasToPdf(canvas) {
+      const jpg = atob(canvas.toDataURL('image/jpeg', 0.92).split(',')[1]);
+      const draw = 'q 595 0 0 842 0 0 cm /Im0 Do Q';
+      const objects = [
+        '<< /Type /Catalog /Pages 2 0 R >>',
+        '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+        '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>',
+        `<< /Type /XObject /Subtype /Image /Width ${canvas.width} /Height ${canvas.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpg.length} >>\nstream\n${jpg}\nendstream`,
+        `<< /Length ${draw.length} >>\nstream\n${draw}\nendstream`
+      ];
+      let pdf = '%PDF-1.4\n';
+      const offsets = objects.map((body, i) => { const at = pdf.length; pdf += `${i + 1} 0 obj\n${body}\nendobj\n`; return at; });
+      const xref = pdf.length;
+      pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n` + offsets.map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('');
+      pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+      return new Blob([Uint8Array.from(pdf, ch => ch.charCodeAt(0))], { type: 'application/pdf' });
+    }
+
+    async function downloadPoem(p, words) {
+      try { await Promise.all([document.fonts.load('400 60px Caveat'), document.fonts.load('600 60px Caveat')]); } catch (err) {}
+      const url = URL.createObjectURL(canvasToPdf(drawPoemPage(p, words)));
+      const a = document.createElement('a'); a.href = url; a.download = 'poema-' + normalizeText(p.name).replace(/\s+/g, '-') + '.pdf';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    }
+
+    // =========================================================================
+    // 3. ESCENA 3D ENVOLVENTE 360° (Three.js + WebXR)
+    // =========================================================================
+    const canvas = document.getElementById('xr-canvas');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.xr.enabled = true;
+    renderer.xr.setReferenceSpaceType('local');
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.05, 60);
+    const cameraRig = new THREE.Group();
+    cameraRig.add(camera);
+    scene.add(cameraRig);
+
+    window.addEventListener('resize', () => {
+      if (renderer.xr.isPresenting) return;
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    const texLoader = new THREE.TextureLoader();
+    texLoader.setCrossOrigin('anonymous');
+
+    function makePolaroidTexture(imgOrNull, name) {
+      const c = document.createElement('canvas'); c.width = 440; c.height = 560;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, 440, 560);
+      ctx.strokeStyle = 'rgba(0,0,0,0.08)'; ctx.lineWidth = 4; ctx.strokeRect(2, 2, 436, 556);
+      if (imgOrNull) {
+        const tx = 20, ty = 20, tw = 400, th = 460;
+        const scale = Math.max(tw / imgOrNull.width, th / imgOrNull.height);
+        const sw = tw / scale, sh = th / scale;
+        ctx.drawImage(imgOrNull, (imgOrNull.width - sw) / 2, (imgOrNull.height - sh) / 2, sw, sh, tx, ty, tw, th);
+      } else {
+        ctx.fillStyle = '#e5e7eb'; ctx.fillRect(20, 20, 400, 460);
+      }
+      ctx.fillStyle = '#1e1e1e'; ctx.font = '300 22px Montserrat, sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(name.toUpperCase(), 220, 520);
+      const tex = new THREE.CanvasTexture(c); tex.needsUpdate = true; return tex;
+    }
+
+    function makeVRInfoTexture(p) {
+      const c = document.createElement('canvas'); c.width = 640; c.height = 380;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = 'rgba(255,255,255,0.94)'; ctx.fillRect(0, 0, c.width, c.height);
+      ctx.strokeStyle = 'rgba(30,30,30,0.16)'; ctx.lineWidth = 3; ctx.strokeRect(4, 4, c.width - 8, c.height - 8);
+      ctx.fillStyle = '#1e1e1e'; ctx.font = '300 32px Montserrat, sans-serif'; ctx.fillText(p.name.toUpperCase(), 38, 66);
+      ctx.fillStyle = '#666666'; ctx.font = '300 18px Montserrat, sans-serif'; ctx.fillText(p.dates, 38, 102);
+      ctx.fillStyle = '#2b2b2b'; ctx.font = '300 21px Montserrat, sans-serif';
+      const words = p.bio.split(' '); let line = '', y = 160;
+      for (const w of words) {
+        const test = line + w + ' ';
+        if (ctx.measureText(test).width > c.width - 76 && line) { ctx.fillText(line.trim(), 38, y); line = w + ' '; y += 32; }
+        else line = test;
+      }
+      if (line.trim()) ctx.fillText(line.trim(), 38, y);
+      const tex = new THREE.CanvasTexture(c); tex.needsUpdate = true; return tex;
+    }
+
+    // Ondas de sonido 360° (horizonte, cúpula y suelo)
+    const waveObjects = [];
+    const waveMatLight = new THREE.LineBasicMaterial({ color: 0x1e1e1e, transparent: true, opacity: 0.22 });
+    const waveMatDark = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.36 });
+    [
+      { y: 0.0, r: 10.5, strands: 4, freq: 6, amp: 0.42 },
+      { y: 1.6, r: 11.5, strands: 3, freq: 5, amp: 0.36 },
+      { y: -1.6, r: 9.9, strands: 3, freq: 7, amp: 0.36 },
+      { y: 4.8, r: 8.6, strands: 2, freq: 5, amp: 0.28 },
+      { y: -4.4, r: 8.6, strands: 2, freq: 5, amp: 0.28 }
+    ].forEach((cfg, rIdx) => {
+      for (let s = 0; s < cfg.strands; s++) {
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(141 * 3), 3));
+        const line = new THREE.Line(geo, waveMatLight);
+        scene.add(line);
+        waveObjects.push({ line, geo, r: cfg.r + s * 0.12, baseY: cfg.y + (s - cfg.strands / 2) * 0.18, freq: cfg.freq + s * 1.3, amp: cfg.amp + s * 0.12, speed: 0.8 + s * 0.25 + rIdx * 0.12, phase: rIdx * 1.1 + s * 0.9, band: s % 3 });
+      }
+    });
+
+    // 7 fotógrafos distribuidos 360° alrededor del espectador
+    const RING_RADIUS = 3.6;
+    const photoGroups = [];
+    const clickableMeshes = [];
+    let activeWorksGroup = null, activeVRCard = null;
+    const frameGeo = new THREE.PlaneGeometry(1.18, 1.50);
+
+    photographers.forEach((p, i) => {
+      const angle = (Math.PI * 2 / photographers.length) * i;
+      const g = new THREE.Group();
+      g.position.set(Math.sin(angle) * RING_RADIUS, 0, -Math.cos(angle) * RING_RADIUS);
+      g.lookAt(0, 0, 0);
+      g.userData = { index: i, angleDeg: (angle * 180) / Math.PI };
+
+      const mat = new THREE.MeshBasicMaterial({ map: makePolaroidTexture(null, p.name), transparent: true, opacity: 0, side: THREE.DoubleSide });
+      const mesh = new THREE.Mesh(frameGeo, mat);
+      mesh.userData = { type: 'photo', index: i };
+      g.add(mesh); scene.add(g);
+      photoGroups.push(g); clickableMeshes.push(mesh);
+
+      const img = new Image(); img.crossOrigin = 'anonymous';
+      img.onload = () => { mat.map = makePolaroidTexture(img, p.name); mat.needsUpdate = true; };
+      img.onerror = () => { const fb = new Image(); fb.onload = () => { mat.map = makePolaroidTexture(fb, p.name); mat.needsUpdate = true; }; fb.src = p.fallback; };
+      img.src = p.portrait;
+    });
+
+    // =========================================================================
+    // 4. DETECCIÓN Y ACTIVACIÓN AUTOMÁTICA POR DISPOSITIVO (VR / Móvil / PC)
+    // =========================================================================
+    const isMobileUA = /Android|iPhone|iPad|iPod|Mobi/i.test(navigator.userAgent);
+    let isStarted = false, selectedIndex = null;
+    let targetYaw = 0, targetPitch = 0, camYaw = 0, camPitch = 0;
+    let gyroActive = false, lastHeading = null, pitchOffset = 0;
+    let currentXRSession = null;
+    let vrSupported = false;
+
+    if ('xr' in navigator) {
+      navigator.xr.isSessionSupported('immersive-vr').then(s => { vrSupported = s; }).catch(() => {});
+    }
+
+    function shortestAngleDelta(from, to) {
+      let d = (to - from) % 360;
+      if (d > 180) d -= 360; if (d < -180) d += 360; return d;
+    }
+    function clampPitch(v) { return Math.max(-90, Math.min(90, v)); }
+
+    function handleDeviceOrientation(ev) {
+      if (!gyroActive || !isStarted || renderer.xr.isPresenting) return;
+      if (ev.alpha === null || ev.beta === null || ev.gamma === null) return;
+      const rad = Math.PI / 180;
+      const a = ev.alpha * rad, b = ev.beta * rad, g = ev.gamma * rad;
+      const fx = -Math.sin(g) * Math.cos(a) - Math.cos(g) * Math.sin(b) * Math.sin(a);
+      const fy = -Math.sin(g) * Math.sin(a) + Math.cos(g) * Math.sin(b) * Math.cos(a);
+      const fz = -Math.cos(g) * Math.cos(b);
+      const o = ((screen.orientation && screen.orientation.angle) || window.orientation || 0) * rad;
+      const x = Math.sin(o) * Math.cos(g);
+      const y = Math.cos(o) * Math.cos(b) + Math.sin(o) * Math.sin(g) * Math.sin(b);
+      const ux = x * Math.cos(a) - y * Math.sin(a);
+      const uy = x * Math.sin(a) + y * Math.cos(a);
+      const heading = Math.atan2(fx - fz * ux, fy - fz * uy) / rad;
+      const delta = lastHeading === null ? 0 : shortestAngleDelta(lastHeading, heading);
+      lastHeading = heading;
+      if (dragId !== null) return;
+      if (Math.abs(delta) < 90) targetYaw -= delta;
+      const elevation = Math.asin(Math.max(-1, Math.min(1, fz))) / rad;
+      targetPitch = clampPitch(elevation + pitchOffset);
+    }
+
+    function autoEnableGyro() {
+      const start = () => {
+        gyroActive = true; lastHeading = null; pitchOffset = 0;
+        window.addEventListener('deviceorientation', handleDeviceOrientation);
+      };
+      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+        DeviceOrientationEvent.requestPermission().then(st => { if (st === 'granted') start(); }).catch(() => {});
+      } else {
+        start();
+      }
+    }
+
+    async function autoEnterVR() {
+      try {
+        const session = await navigator.xr.requestSession('immersive-vr', {
+          optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking']
+        });
+        currentXRSession = session;
+        renderer.setClearColor(0x111316, 1);
+        waveObjects.forEach(w => { w.line.material = waveMatDark; });
+
+        for (let i = 0; i < 2; i++) {
+          const ctrl = renderer.xr.getController(i);
+          ctrl.addEventListener('select', () => {
+            const tempMat = new THREE.Matrix4().identity().extractRotation(ctrl.matrixWorld);
+            raycaster.ray.origin.setFromMatrixPosition(ctrl.matrixWorld);
+            raycaster.ray.direction.set(0, 0, -1).applyMatrix4(tempMat);
+            const hits = raycaster.intersectObjects(clickableMeshes, false);
+            if (hits.length > 0 && hits[0].object.userData.type === 'photo') {
+              playDropletSound(1.0);
+              selectPhotographer(hits[0].object.userData.index);
+            }
+          });
+          scene.add(ctrl);
+        }
+
+        session.addEventListener('end', () => {
+          currentXRSession = null;
+          renderer.setClearColor(0x000000, 0);
+          waveObjects.forEach(w => { w.line.material = waveMatLight; });
+          if (activeVRCard) { activeVRCard.parent.remove(activeVRCard); activeVRCard = null; }
+        });
+
+        await renderer.xr.setSession(session);
+      } catch (err) {
+        if (isMobileUA) autoEnableGyro();
+      }
+    }
+
+    // Arrastre con ratón / dedo (siempre disponible en ordenador y móvil como apoyo)
+    const raycaster = new THREE.Raycaster();
+    const pointerNDC = new THREE.Vector2();
+    let dragId = null, lastX = 0, lastY = 0, dragDistance = 0;
+
+    canvas.addEventListener('pointerdown', (e) => {
+      if (!isStarted || !e.isPrimary || renderer.xr.isPresenting) return;
+      if (document.activeElement && document.activeElement.matches('input')) document.activeElement.blur();
+      dragId = e.pointerId; lastX = e.clientX; lastY = e.clientY; dragDistance = 0;
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== dragId || renderer.xr.isPresenting) return;
+      const dx = e.clientX - lastX, dy = e.clientY - lastY;
+      lastX = e.clientX; lastY = e.clientY;
+      dragDistance += Math.abs(dx) + Math.abs(dy);
+      targetYaw += dx * 0.28;
+      const before = targetPitch;
+      targetPitch = clampPitch(targetPitch + dy * 0.28);
+      if (gyroActive) pitchOffset += targetPitch - before;
+    });
+
+    function endDrag(e) {
+      if (e && e.pointerId !== undefined && e.pointerId !== dragId) return;
+      if (e && dragDistance <= 10 && isStarted && !renderer.xr.isPresenting) {
+        pointerNDC.x = (e.clientX / window.innerWidth) * 2 - 1;
+        pointerNDC.y = -(e.clientY / window.innerHeight) * 2 + 1;
+        raycaster.setFromCamera(pointerNDC, camera);
+        const hits = raycaster.intersectObjects(clickableMeshes, false);
+        if (hits.length > 0 && hits[0].object.userData.type === 'photo' && hits[0].object.userData.index !== selectedIndex) {
+          playDropletSound(0.95 + hits[0].object.userData.index * 0.04);
+          spawnRipple(e.clientX, e.clientY);
+          selectPhotographer(hits[0].object.userData.index);
+        }
+      }
+      dragId = null;
+    }
+    window.addEventListener('pointerup', endDrag);
+    window.addEventListener('pointercancel', endDrag);
+    window.addEventListener('blur', () => { dragId = null; });
+
+    // =========================================================================
+    // 5. SELECCIÓN DE FOTÓGRAFO + OBRAS 3D + CARTELA
+    // =========================================================================
+    const savedAnswers = new Map();
+
+    function renderClozeSlot(slot, p) {
+      slot.innerHTML = '';
+      const t = document.createElement('div'); t.className = 'activity-title'; t.textContent = 'Completa los apartados';
+      slot.appendChild(t);
+      const td = document.createElement('div'); td.className = 'cloze-text';
+      const vals = savedAnswers.get(p.name) || []; savedAnswers.set(p.name, vals);
+      let n = 0;
+      p.cloze.forEach(part => {
+        if (typeof part === 'string') { td.appendChild(document.createTextNode(part)); return; }
+        const k = n++;
+        const inp = document.createElement('input');
+        inp.type = 'text'; inp.className = 'cloze-input'; inp.placeholder = part.placeholder; inp.dataset.answer = part.answer;
+        inp.value = vals[k] || ''; inp.autocomplete = 'off'; inp.autocapitalize = 'off'; inp.spellcheck = false;
+        inp.addEventListener('input', () => { vals[k] = inp.value; });
+        inp.addEventListener('keydown', (e) => { if (e.key !== 'Enter') return; const all = td.querySelectorAll('.cloze-input'); if (all[k + 1]) all[k + 1].focus(); else inp.blur(); });
+        td.appendChild(inp);
+      });
+      slot.appendChild(td);
+      const fb = document.createElement('div'); fb.className = 'cloze-feedback'; fb.setAttribute('aria-live', 'polite');
+      slot.appendChild(fb);
+      return fb;
+    }
+
+    function renderBioSlot(slot, p) {
+      slot.innerHTML = '';
+      const bio = document.createElement('p'); bio.className = 'cartela-bio'; bio.textContent = p.bio;
+      slot.appendChild(bio);
+    }
+
+    function selectPhotographer(index) {
+      closeSelection(true);
+      selectedIndex = index;
+      const p = photographers[index];
+      const g = photoGroups[index];
+
+      if (!renderer.xr.isPresenting) {
+        targetYaw += shortestAngleDelta(targetYaw, -g.userData.angleDeg);
+        targetPitch = 0; pitchOffset = 0;
+      }
+
+      photoGroups.forEach((pg, i) => gsap.to(pg.children[0].material, { opacity: i === index ? 1 : 0.32, duration: 0.7, overwrite: true }));
+
+      activeWorksGroup = new THREE.Group();
+      g.add(activeWorksGroup);
+      const offsets = [
+        { x: -1.05, y: 0.56, z: -0.18, r: 0.1 }, { x: 1.05, y: 0.56, z: -0.18, r: -0.1 },
+        { x: -1.05, y: -0.56, z: -0.18, r: -0.08 }, { x: 1.05, y: -0.56, z: -0.18, r: 0.08 }
+      ];
+      p.works.forEach((src, i) => {
+        const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, side: THREE.DoubleSide });
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.78), mat);
+        m.position.set(0, 0, -0.3); activeWorksGroup.add(m);
+        texLoader.load(src, t => { mat.map = t; mat.needsUpdate = true; }, undefined, () => texLoader.load(p.fallback, tf => { mat.map = tf; mat.needsUpdate = true; }));
+        gsap.to(m.position, { x: offsets[i].x, y: offsets[i].y, z: offsets[i].z, duration: 1.0, delay: 0.15 + i * 0.1, ease: 'expo.out' });
+        gsap.to(m.rotation, { z: offsets[i].r, duration: 1.0, delay: 0.15 + i * 0.1, ease: 'expo.out' });
+        gsap.to(mat, { opacity: 0.96, duration: 0.8, delay: 0.15 + i * 0.1 });
+      });
+
+      if (renderer.xr.isPresenting) {
+        const vrMat = new THREE.MeshBasicMaterial({ map: makeVRInfoTexture(p), transparent: true, opacity: 0.98, side: THREE.DoubleSide });
+        activeVRCard = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 1.04), vrMat);
+        activeVRCard.position.set(1.65, 0, 0.25); activeVRCard.rotation.y = -0.25;
+        g.add(activeVRCard);
+        return;
+      }
+
+      const card = document.createElement('aside'); card.className = 'cartela-3d';
+      card.addEventListener('click', e => e.stopPropagation());
+      const h2 = document.createElement('h2'); h2.textContent = p.name;
+      const dates = document.createElement('span'); dates.className = 'dates'; dates.textContent = p.dates;
+      const slot = document.createElement('div'); slot.className = 'cartela-content-slot'; renderBioSlot(slot, p);
+      const btnRow = document.createElement('div'); btnRow.className = 'btn-row';
+      const btnToggle = document.createElement('button'); btnToggle.className = 'btn-minimal'; btnToggle.textContent = 'Completar texto';
+      const btnCheck = document.createElement('button'); btnCheck.className = 'btn-minimal'; btnCheck.textContent = 'Comprobar'; btnCheck.style.display = 'none';
+      const btnClose = document.createElement('button'); btnClose.className = 'btn-minimal'; btnClose.textContent = 'Volver';
+      let isCloze = false, fbEl = null;
+
+      btnToggle.addEventListener('click', e => {
+        playDropletSound(1.15); spawnRipple(e.clientX, e.clientY);
+        gsap.to(slot, { opacity: 0, duration: 0.25, onComplete: () => {
+          isCloze = !isCloze;
+          if (isCloze) { fbEl = renderClozeSlot(slot, p); btnToggle.textContent = 'Ver información'; btnCheck.style.display = 'inline-block'; }
+          else { renderBioSlot(slot, p); btnToggle.textContent = 'Completar texto'; btnCheck.style.display = 'none'; }
+          gsap.to(slot, { opacity: 1, duration: 0.45 });
+        }});
+      });
+      btnCheck.addEventListener('click', e => {
+        playDropletSound(1.3); spawnRipple(e.clientX, e.clientY);
+        const inputs = slot.querySelectorAll('.cloze-input'); let ok = 0;
+        inputs.forEach(inp => { if (normalizeText(inp.value) === normalizeText(inp.dataset.answer)) { ok++; inp.style.borderBottomColor = '#2e7d32'; } else inp.style.borderBottomColor = '#b71c1c'; });
+        if (fbEl) fbEl.textContent = `Aciertos: ${ok} de ${inputs.length}.`;
+      });
+      btnClose.addEventListener('click', e => { playDropletSound(0.78); spawnRipple(e.clientX, e.clientY); closeSelection(); });
+
+      const btnPdf = document.createElement('button'); btnPdf.className = 'btn-minimal'; btnPdf.textContent = 'Descargar poema (PDF)';
+      const blanks = p.cloze.filter(part => typeof part !== 'string').length;
+      const filled = () => { const v = savedAnswers.get(p.name) || []; const w = Array.from({ length: blanks }, (_, k) => (v[k] || '').trim()); return w.every(Boolean) ? w : null; };
+      const syncPdf = () => { btnPdf.style.display = filled() ? 'inline-block' : 'none'; };
+      syncPdf(); card.addEventListener('input', syncPdf);
+      btnPdf.addEventListener('click', e => { playDropletSound(1.2); spawnRipple(e.clientX, e.clientY); const w = filled(); if (w) downloadPoem(p, w); });
+
+      btnRow.append(btnPdf, btnToggle, btnCheck, btnClose);
+      card.append(h2, dates, slot, btnRow);
+      document.body.appendChild(card);
+      gsap.fromTo(card, { opacity: 0, y: 24 }, { opacity: 1, y: 0, delay: 0.15, duration: 0.6, ease: 'power3.out' });
+    }
+
+    function closeSelection(switching = false) {
+      if (selectedIndex === null) return;
+      selectedIndex = null;
+      document.querySelectorAll('.cartela-3d').forEach(c => { c.style.pointerEvents = 'none'; if (switching) c.remove(); else gsap.to(c, { opacity: 0, y: 24, duration: 0.35, onComplete: () => c.remove() }); });
+      if (activeWorksGroup) { activeWorksGroup.parent.remove(activeWorksGroup); activeWorksGroup = null; }
+      if (activeVRCard) { activeVRCard.parent.remove(activeVRCard); activeVRCard = null; }
+      if (switching) return;
+      photoGroups.forEach(pg => gsap.to(pg.children[0].material, { opacity: 1, duration: 0.7, overwrite: true }));
+    }
+
+    // =========================================================================
+    // 6. INICIO AUTOMÁTICO EN UN TOQUE (VR / Giroscopio 360° / Ordenador)
+    // =========================================================================
+    const introOverlay = document.getElementById('intro-overlay');
+    const startText = document.getElementById('start-text');
+    gsap.to(startText, { y: -12, opacity: 0.78, duration: 3.1, repeat: -1, yoyo: true, ease: 'sine.inOut' });
+
+    introOverlay.addEventListener('click', (e) => {
+      if (isStarted) return;
+      isStarted = true;
+      initAudio();
+      playDropletSound(0.85);
+      spawnRipple(e.clientX, e.clientY);
+
+      // Detección y arranque automático según dispositivo
+      if (vrSupported) {
+        autoEnterVR();
+      } else if (isMobileUA) {
+        autoEnableGyro();
+      }
+
+      const disp = document.getElementById('displacement');
+      const turb = document.getElementById('turbulence');
+      gsap.timeline({
+        onComplete: () => {
+          introOverlay.style.display = 'none';
+          photoGroups.forEach((g, idx) => gsap.to(g.children[0].material, { opacity: 1, duration: 1.25, delay: idx * 0.12, ease: 'expo.out' }));
+        }
+      })
+      .to(disp, { attr: { scale: 78 }, duration: 1.3, ease: 'power2.inOut' }, 0)
+      .to(turb, { attr: { baseFrequency: '0.028 0.07' }, duration: 1.3, ease: 'power2.inOut' }, 0)
+      .to(introOverlay, { opacity: 0, duration: 0.95, ease: 'power2.inOut' }, 0.25);
+    });
+
+    let wavePhase = 0;
+    renderer.setAnimationLoop(() => {
+      if (!renderer.xr.isPresenting) {
+        camYaw += (targetYaw - camYaw) * 0.12;
+        camPitch += (targetPitch - camPitch) * 0.10;
+        cameraRig.rotation.order = 'YXZ';
+        cameraRig.rotation.y = (camYaw * Math.PI) / 180;
+        cameraRig.rotation.x = (camPitch * Math.PI) / 180;
+      }
+
+      const tNow = performance.now() * 0.001;
+      photoGroups.forEach((g, idx) => { g.position.y = Math.sin(tNow * 1.1 + idx * 0.9) * 0.07; });
+
+      wavePhase += 0.028;
+      let lowE = 0.22, midE = 0.18, highE = 0.14;
+      if (analyser && freqData) {
+        analyser.getByteFrequencyData(freqData);
+        let sL = 0, sM = 0, sH = 0;
+        for (let i = 0; i < 4; i++) sL += freqData[i];
+        for (let i = 4; i < 10; i++) sM += freqData[i];
+        for (let i = 10; i < 16; i++) sH += freqData[i];
+        lowE = 0.22 + (sL / (4 * 255)) * 1.9;
+        midE = 0.18 + (sM / (6 * 255)) * 1.6;
+        highE = 0.14 + (sH / (6 * 255)) * 1.3;
+      }
+
+      waveObjects.forEach(w => {
+        const energy = w.band === 0 ? lowE : (w.band === 1 ? midE : highE);
+        const pos = w.geo.attributes.position.array;
+        const count = pos.length / 3 - 1;
+        for (let i = 0; i <= count; i++) {
+          const theta = (i / count) * Math.PI * 2;
+          pos[i * 3] = Math.sin(theta) * w.r;
+          pos[i * 3 + 1] = w.baseY + Math.sin(theta * w.freq + wavePhase * w.speed + w.phase) * w.amp * energy + Math.cos(theta * (w.freq * 1.8) - wavePhase * (w.speed * 0.65)) * (w.amp * 0.35 * energy);
+          pos[i * 3 + 2] = -Math.cos(theta) * w.r;
+        }
+        w.geo.attributes.position.needsUpdate = true;
+      });
+
+      renderer.render(scene, camera);
+    });
+
+    if (window.visualViewport) {
+      const vv = window.visualViewport;
+      const syncKb = () => document.documentElement.style.setProperty('--kb', Math.max(0, window.innerHeight - vv.height - vv.offsetTop) + 'px');
+      vv.addEventListener('resize', syncKb); vv.addEventListener('scroll', syncKb);
+    }
+  </script>
+</body>
+</html>
